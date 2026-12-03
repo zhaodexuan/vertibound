@@ -47,6 +47,12 @@ plus one about the human anchor:
   single-rating reliability. They coincide only when the two raters share no
   bias, and the gap is exactly `2 * sd_c^2 / Var(H)`.
 
+## Licensing
+
+`License: MIT + file LICENSE`, with `LICENSE` carrying only the two DCF fields
+R requires and the grant itself in `LICENSE.md`. GitHub reports the licence as
+`NOASSERTION` for the DCF stub; `LICENSE.md` is the authoritative text.
+
 ## Verification
 
 79 assertions in 25 blocks, 0 failures. `R CMD check` on the built tarball:

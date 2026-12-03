@@ -368,3 +368,10 @@ because a boolean would be false precision.
 If you use this package, report — for every number it gives you — the `rho_H`
 you used and where it came from. Almost every way this package can mislead you
 runs through that one unstated value.
+
+## License
+
+MIT. See `LICENSE.md` for the full text. `LICENSE` holds only the two DCF
+fields R requires (`License: MIT + file LICENSE`); the grant itself is in
+`LICENSE.md`.
+
