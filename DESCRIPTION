@@ -1,0 +1,31 @@
+Package: vertibound
+Type: Package
+Title: Bounds and Prices for Longitudinal Comparison of AI Judges
+Version: 0.1.0
+Authors@R:
+    person("E1 Project", role = c("aut", "cre"),
+           email = "noreply@example.org")
+Author: E1 Project [aut, cre]
+Maintainer: E1 Project <noreply@example.org>
+Description: Answers, before any data are collected, three questions that
+    decide whether a longitudinal comparison of AI scoring instruments is
+    possible at all: (1) does this panel design identify the quantity you
+    want (design rank); (2) what does it cost in variance to bridge two
+    instrument versions (linking price); (3) what drift can your monitoring
+    detect, and over how many time points (minimum detectable effect and
+    its inverse). It also estimates the single-rating reliability of the
+    human anchor from three or more AI judges, instead of borrowing a
+    two-rater agreement figure, and it refuses to issue a pass/fail verdict
+    when the threshold depends on an unidentifiable quantity.
+    This package deliberately does not compute cross-sectional generalisability
+    coefficients; use the 'Gtheory4LLM' package for that.
+License: MIT + file LICENSE
+URL: https://github.com/zhaodexuan/vertibound
+BugReports: https://github.com/zhaodexuan/vertibound/issues
+Encoding: UTF-8
+Depends: R (>= 4.0)
+Imports: stats
+Suggests: testthat (>= 3.0.0), knitr, litedown, Gtheory4LLM, jsonlite
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.2

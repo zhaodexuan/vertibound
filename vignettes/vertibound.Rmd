@@ -1,0 +1,323 @@
+---
+title: "Longitudinal comparison of AI judges: what you can and cannot identify"
+output: knitr::knitr
+vignette: >
+  %\VignetteIndexEntry{Longitudinal comparison of AI judges: what you can and cannot identify}
+  %\VignetteEngine{knitr::knitr}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>",
+                      tidy = FALSE, error = FALSE)
+```
+
+# The situation
+
+You have an AI scoring instrument. You score essays with it, then you upgrade
+the model behind it, and you score more essays. Somewhere in the middle the
+instrument changed, and you would like to know whether the trend you measure
+across time is a change in the essays or a change in the instrument.
+
+There are two ways to get this wrong, and they look nothing alike.
+
+The first is to **not notice**. A model id that stays constant is not the same
+thing as an instrument that stays constant. In one published dataset a model id
+is unchanged for 47 days while the serving stack behind it is not; the id is
+not a fingerprint.
+
+The second is to **notice but be unable to measure it**. This is the more
+interesting failure and the one this package is mostly about. There are panel
+designs in which a version change is *guaranteed* invisible, no matter how many
+essays you score, because the design has no longitudinal identifying power at
+all. That is not a power problem. It is a rank problem, and the answer is
+exact.
+
+# Part 1: is drift identified at all?
+
+A panel describes, for each observation, which item was scored at which time
+point. Stack item dummies next to time dummies and ask for the rank of that
+matrix. The number of estimable time contrasts is `rank - J`.
+
+```{r rank}
+library(vertibound)
+
+# Each item is scored exactly once, at one time point.
+# 40 items, 30 time points, one observation per item.
+interleaved <- vb_design_rank(item = 1:40, time = (0:39) %% 30)
+interleaved
+```
+
+Zero contrasts. Forty items are not enough; four thousand would not be enough.
+The reason is arithmetic: if every item appears at exactly one time point, then
+"item" and "time" carry the same information, and no contrast between two time
+points is free of item composition. Adding items adds columns to both blocks
+simultaneously and leaves the difference at zero.
+
+Now score the same items at every time point:
+
+```{r rank-repeated}
+repeated <- vb_design_rank(
+  item = rep(1:40, 30),
+  time = rep(0:29, each = 40)
+)
+repeated
+```
+
+Twenty-nine contrasts, one per adjacent pair. This is the design that works,
+and note what it costs: every item at every time point.
+
+Real studies cannot afford that, so they use **canaries** -- a small set of
+items rescored at several time points. The rank calculation then says exactly
+how much identifying power the canaries buy:
+
+```{r rank-canary}
+# 10 canary items, rescored at 3 later time points, mixed into a
+# larger interleaved panel
+item <- c(1:40, rep(1:10, 3))
+time <- c((0:39) %% 30, rep(c(7, 17, 27), each = 10))
+vb_design_rank(item = item, time = time)
+```
+
+Eleven contrasts from ten canaries. Whether eleven is enough is a separate
+question -- that is Part 3 -- but at least the question has an answer, which the
+interleaved design did not.
+
+The verdict "not identified" is a proof, not a test. No distributional
+assumption enters, so it is the one place in this package where a hard
+threshold needs no qualification.
+
+# Part 2: what does linking two versions cost?
+
+If you keep item identities stable across the version change, you can measure
+the change directly on the overlapping items. The variance of the per-time
+mean difference between two versions is
+
+```
+Var = (1/ib - 1/K) * S2  +  tau^2 / (2 * ib * R)
+```
+
+with `ib` distinct bridge items out of a pool of `K`, `S2` the between-item
+variance of true drift, and `R` repeats.
+
+The first term is the part people underestimate. It does **not** fall with
+`R`. Scoring the same five bridge items twenty times measures those five items
+very precisely and tells you almost nothing about the pool. Only `ib` shrinks
+that term.
+
+```{r price}
+few_items <- vb_link_price(ib = 5, K = 40, S2 = 0.9896, sw = 0.7735,
+                           noise = "shared")
+few_items
+```
+
+A variance 31 times larger than bridging everything. And with `R = 20`?
+
+```{r price-repeats}
+vb_link_price(ib = 5, K = 40, S2 = 0.9896, sw = 0.7735,
+              R = 20, noise = "shared")
+```
+
+The sampling term is unchanged at `0.17318`. Only the noise term moves. This
+is the single most useful thing the price formula says: **repeats are not a
+substitute for coverage**, and a plan that budgets for more repeats instead of
+more bridge items is buying the wrong thing.
+
+## The convention trap
+
+The noise term needs `tau^2`, the variance of the noise *difference* between
+two version scorings of one item. If the two versions are run separately, the
+noise is independent and `tau^2 = 2 * sw^2`. If they share a noise draw -- as
+in some published tables -- `tau^2 = sw^2`.
+
+The two differ by exactly a factor of two, and the package makes you choose:
+
+```{r price-noise}
+shared <- vb_link_price(ib = 5, K = 40, S2 = 0.9896, sw = 0.7735,
+                        noise = "shared")$var
+independent <- vb_link_price(ib = 5, K = 40, S2 = 0.9896, sw = 0.7735,
+                             noise = "independent")$var
+c(shared = shared, independent = independent, ratio = shared / independent)
+```
+
+Never compare prices across papers without checking which convention each
+used. Both are defensible; mixing them is an order-of-magnitude error dressed
+up as a small one.
+
+# Part 3: what drift can you detect?
+
+Now you have an identified design. How small a drift can it see?
+
+```
+SE  = sw / sqrt(ib * R) / pooled_sd
+MDE = 3 * SE
+```
+
+But a panel of `T` time points does not inspect one increment; it inspects
+`T - 1` and reacts to the largest. The honest bound multiplies by
+`E[max|Z|]`.
+
+```{r mde}
+m <- vb_mde(sw = 0.3994, ib = 40, R = 2, pooled_sd = 2.9009,
+            n_increments = 29)
+m
+```
+
+The extreme-value factor is computed by Monte Carlo, and this matters:
+
+```{r ez}
+c(monte_carlo = vb_ez_factor(29),
+  asymptotic_one_sided = sqrt(2 * log(29)))
+```
+
+The asymptotic form is the expected maximum of a **one-sided** normal, and it
+is larger. Using it for a two-sided maximum overstates the bound by about 11
+percent. Overstating your own sensitivity is the flattering direction, which is
+why the package computes it properly and caches the result.
+
+`MDE` is a **design property**. It says "drift smaller than this would not have
+been seen". It does not say "the drift was this large". Reporting it as an
+observed effect is the most common abuse of the quantity, and it is not a small
+one: it converts an absence of evidence into a measurement.
+
+## How many time points?
+
+If the drift is a random walk with step SD `sigma_d`, the number of time points
+needed to bound it to a tolerance `delta` is
+
+```{r tstar}
+vb_tstar(sigma_d = 0.0473, delta = 0.0288)$t_star
+vb_tstar(sigma_d = 0.0473, delta = 0.00443)$t_star
+```
+
+Four time points suffice for a loose tolerance; a tolerance six times tighter
+needs `137`. The ratio is not six -- it is `36`, because `T*` scales as
+`1/delta^2`. Tightening a tolerance by a factor of `k` costs `k^2` time points,
+which is why "just monitor longer" stops being a plan quite quickly.
+
+But read the assumption: **`T*` holds only for a random walk.** A linear ramp's
+bound does not depend on `T` at all, and a single jump's bound is `1/T`. Quote
+`T*` without its shape assumption and you have quoted a number that answers a
+different question.
+
+# Part 4: the human anchor, and the number that will bite you
+
+Everything above needs `S2`, `sw`, and a tolerance -- and all of those are on
+the human score scale, which means they need the human anchor's reliability.
+You cannot measure it from one human score per essay.
+
+With **three or more** AI judges you can:
+
+```{r rho-h}
+set.seed(1)
+T <- rnorm(400)
+h <- T + rnorm(400, sd = 1.1)
+y <- cbind(
+  A = 0.8 * T + rnorm(400, sd = 1.0),
+  B = 0.6 * T + rnorm(400, sd = 1.2),
+  C = 0.5 * T + rnorm(400, sd = 1.3)
+)
+vb_rho_h(y, h)
+```
+
+The estimate is a **lower bound**, and this has a direction that must be
+carried into every downstream number.
+
+```{r neff-direction}
+set.seed(5)
+T <- rnorm(3000)
+h <- T + rnorm(3000, sd = 1.2)
+y <- cbind(A = 0.7 * T + rnorm(3000, sd = 1.2),
+           B = 0.7 * T + rnorm(3000, sd = 1.2),
+           C = 0.7 * T + rnorm(3000, sd = 1.2))
+lo <- suppressWarnings(vb_audit(y, h, rho_h = 0.33))
+hi <- suppressWarnings(vb_audit(y, h, rho_h = 0.62))
+c(n_eff_at_0.33 = lo$decomposition$n_eff[1],
+  n_eff_at_0.62 = hi$decomposition$n_eff[1])
+```
+
+The same data, the same instrument, and the answer moves by a factor of
+several -- because `n_eff` is decreasing in `rho_H`. Since the estimate is a
+lower bound, the default `n_eff` is an **upper bound** on how many human raters
+the instrument is worth.
+
+So `vb_audit()` never prints `n_eff` without the `rho_H` it used, nor without
+saying where that `rho_H` came from. Pass `rho_h =` when you know it from a
+better design.
+
+# Part 5: why there is no pass/fail verdict
+
+The obvious thing to want is a single number: does this instrument pass?
+
+Here is why the package will not give you one. On the panel it was developed
+against, twelve instruments have joint distortion `RMSE/SD_H` from `0.9315` to
+`1.3627`. The strictest defensible threshold is `0.6768`; the loosest is
+`0.8718`. Every one of the twelve fails, against every defensible anchor. A
+single cutoff is a piece of paper that says "no" twelve times and tells you
+nothing about which instrument to use.
+
+So the output is a curve, and one number per instrument -- the anchor value
+above which it would pass:
+
+```{r curve}
+vb_threshold_curve(rmse_sd = 0.9317, rho = c(0.30, 0.45, 0.62, 0.77))
+```
+
+`binding_rho = 1 - rmse^2/2` is where the two curves cross. An instrument whose
+binding value is `0.5661` passes only if the anchor's reliability exceeds
+`0.5661`. If every defensible anchor is below that, it fails robustly. If the
+plausible range straddles it, the honest answer is "this depends on something
+we cannot measure, and here is exactly how much".
+
+That is more useful than a boolean, and it is the whole design claim of the
+package.
+
+# The self-check
+
+One invariant keeps the criterion honest: an instrument that *is* a human rater
+must pass, and must pass for every anchor.
+
+```{r selfcheck}
+for (r in c(0.25, 0.4, 0.62, 0.8)) {
+  s <- vb_selfcheck(r)
+  cat(sprintf("rho_H=%.2f  RMSE/SD=%.4f  threshold=%.4f  ratio=%.4f\n",
+              r, s$rmse_sd, s$threshold, s$ratio))
+}
+```
+
+The ratio is `1/sqrt(2)` for every `rho_H`. If that ever stops being true, the
+criterion is mis-specified and nothing it says means anything. `vb_audit()`
+runs this automatically.
+
+# Three quantities that look alike and are not
+
+| symbol | meaning | appears in |
+|---|---|---|
+| `r_{1,2}` | two-rater agreement | `sqrt(2(1 - r_{1,2}))` -- correct **here** |
+| `rho_H` | single-rating reliability | `sigma_u`, `n_eff` |
+| `rho_m` | anchor reliability for monitoring | `T*`, `Delta_max` |
+
+The two-rater form is not a borrowed quantity in the wrong place. It is the
+exact SD of the difference of two ratings, because shared bias cancels in a
+difference. What it answers is "compared to agreement between two raters". Put
+`rho_H` into it instead and, whenever the two raters share bias, the answer is
+wrong in the permissive direction.
+
+# What this package does not do
+
+It does not compute cross-sectional generalisability coefficients. If you want
+variance components by item, rater, and facet -- and cost-aware D-studies for
+how many raters you need -- use `Gtheory4LLM`. It is more complete than anything
+here.
+
+The reason both packages exist is that they answer different questions. A
+cross-sectional decomposition treats every observation as exchangeable within a
+facet design and has no notion of time. The question "did the instrument change
+between March and September" is not a facet in that model; it is the thing the
+model averages over. This package addresses that one question, and only that.
+
+# One closing rule
+
+Every number this package returns is conditional on `rho_H`. Report the value
+you used and where it came from. Almost every way this package can mislead you
+runs through that one unstated number.

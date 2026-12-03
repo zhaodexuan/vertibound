@@ -1,0 +1,9 @@
+^\.git$
+^\.gitignore$
+^\.Rbuildignore$
+^\.gitattributes$
+^.*\.Rcheck$
+^.*\.tar\.gz$
+^\.github$
+^NEWS\.md$
+^LICENSE\.md$
